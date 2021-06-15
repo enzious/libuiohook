@@ -47,6 +47,9 @@
 #include <limits.h>
 #include <windows.h>
 
+#define DIRECTINPUT_VERSION 0x0800
+#include <dinput.h>
+
 #ifndef LPFN_ISWOW64PROCESS
 typedef BOOL (WINAPI *LPFN_ISWOW64PROCESS) (HANDLE, PBOOL);
 #endif

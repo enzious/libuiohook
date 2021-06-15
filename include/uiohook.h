@@ -74,7 +74,9 @@ typedef enum _event_type {
     EVENT_MOUSE_RELEASED,
     EVENT_MOUSE_MOVED,
     EVENT_MOUSE_DRAGGED,
-    EVENT_MOUSE_WHEEL
+    EVENT_MOUSE_WHEEL,
+    EVENT_DEVICE_PRESSED,
+    EVENT_DEVICE_RELEASED
 } event_type;
 
 typedef struct _screen_data {
@@ -93,6 +95,10 @@ typedef struct _keyboard_event_data {
         key_pressed_event_data,
         key_released_event_data,
         key_typed_event_data;
+
+typedef struct _device_event_data {
+    uint8_t *button;
+} device_event_data;
 
 typedef struct _mouse_event_data {
     uint16_t button;
@@ -123,6 +129,7 @@ typedef struct _uiohook_event {
         keyboard_event_data keyboard;
         mouse_event_data mouse;
         mouse_wheel_event_data wheel;
+        device_event_data device;
     } data;
 } uiohook_event;
 
