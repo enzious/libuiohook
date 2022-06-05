@@ -46,64 +46,66 @@ set_target_properties(uiohook PROPERTIES
     PUBLIC_HEADER ${CMAKE_CURRENT_SOURCE_DIR}/include/uiohook.h
 )
 
-include(GNUInstallDirs)
-target_include_directories(uiohook
-    PUBLIC
-        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-        $<INSTALL_INTERFACE:include>
+	if(LINUX)
+        option(USE_EVDEV "Disable generic Linux input driver (default: enabled)" ON)
+	endif()
 
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/${UIOHOOK_SOURCE_DIR}
-)
+	option(USE_XKB "Disable X Keyboard Extension (default: enabled)" ON)
+	option(USE_XKBCOMMON "Disable X Keyboard Common Extension (default: enabled)" ON)
+	option(USE_XKBFILE "Disable X Keyboard File Extension (default: enabled)" ON)
 
+	option(USE_XT "Disable X Toolkit Intrinsics (default: enabled)" ON)
+	option(USE_XTEST "Disable XTest Extension (default: enabled)" ON)
+	option(USE_XINERAMA "Disable Xinerama Extension (default: enabled)" ON)
 
-install(TARGETS uiohook
-    EXPORT ${PROJECT_NAME}-config
-    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
-    PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
-)
+	option(USE_XF86MISC "Enable XFree86-Misc X Extension (default: disabled)" OFF)
+	option(USE_XRANDER "Enable XRandR Extension (default: disabled)" OFF)
+	option(USE_XRECORD_ASYNC "Enable XRecord Asynchronous API (default: disabled)" OFF)
 
-export(TARGETS uiohook FILE "${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}-config.cmake")
-install(EXPORT ${PROJECT_NAME}-config DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME})
+	find_package(PkgConfig REQUIRED)
 
+	pkg_check_modules(PC_X11 REQUIRED x11)
+	pkg_check_modules(PC_XTST REQUIRED xtst)
 
-if (BUILD_DEMO)
-    if (NOT BUILD_SHARED_LIBS)
-        set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
-        set(CMAKE_INSTALL_RPATH "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}")
+	include(CheckLibraryExists)
+	check_library_exists(Xtst XRecordQueryVersion "" HAVE_XRECORD)
+
+	if (USE_XT)
+        pkg_check_modules(PC_XT REQUIRED xt)
     endif()
 
-    find_package(Threads REQUIRED)
 
-    add_executable(demo_hook "./demo/demo_hook.c")
-    add_dependencies(demo_hook uiohook)
-    target_link_libraries(demo_hook uiohook "${CMAKE_THREAD_LIBS_INIT}")
+	find_path(XRecord_H X11/extensions/record.h HINTS ${PC_X11_INCLUDEDIR} ${PC_XTST_INCLUDEDIR})
 
-    add_executable(demo_hook_async "./demo/demo_hook_async.c")
-    add_dependencies(demo_hook_async uiohook)
-    target_link_libraries(demo_hook_async uiohook "${CMAKE_THREAD_LIBS_INIT}")
+	# Use pkg-config to get hints about paths
+    #pkg_check_modules(Magick++_PKGCONF ImageMagick++)
 
-    add_executable(demo_post "./demo/demo_post.c")
-    add_dependencies(demo_post uiohook)
-    target_link_libraries(demo_post uiohook "${CMAKE_THREAD_LIBS_INIT}")
-
-    add_executable(demo_properties "./demo/demo_properties.c")
-    add_dependencies(demo_properties uiohook)
-    target_link_libraries(demo_properties uiohook "${CMAKE_THREAD_LIBS_INIT}")
-
-    add_custom_target(all_demos DEPENDS
-        demo_hook
-        demo_hook_async
-        demo_post
-        demo_properties
+    # Include dir
+    find_path(Magick++_INCLUDE_DIR
+    NAMES Magick++.h
+    PATHS ${Magick++_PKGCONF_INCLUDE_DIRS}
     )
 
     set_target_properties(all_demos PROPERTIES
         C_STANDARD 99
         C_STANDARD_REQUIRED ON
     )
+
+
+	find_package(LibXML++ REQUIRED)
+    include_directories(${LibXML++_INCLUDE_DIRS})
+    set(LIBS ${LIBS} ${LibXML++_LIBRARIES})
+
+	set(UIOHOOK_SRC
+		  "${CMAKE_CURRENT_SOURCE_DIR}/include/uiohook.h"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/logger.c"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/logger.h"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/x11/input_helper.h"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/x11/input_helper.c"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/x11/input_hook.c"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/x11/post_event.c"
+		  "${CMAKE_CURRENT_SOURCE_DIR}/src/x11/system_properties.c"
+		)
 
     if(MSVC)
         add_compile_definitions(all_demos PRIVATE inline=__inline)

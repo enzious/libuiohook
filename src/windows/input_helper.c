@@ -419,42 +419,42 @@ static BOOL is_wow64() {
 
 // Locate the DLL that contains the current keyboard layout.
 static int get_keyboard_layout_file(char *layoutFile, DWORD bufferSize) {
-    int status = UIOHOOK_FAILURE;
-    HKEY hKey;
-    DWORD varType = REG_SZ;
+	int status = UIOHOOK_FAILURE;
+	HKEY hKey;
+	DWORD varType = REG_SZ;
 
-    char kbdName[KL_NAMELENGTH];
-    if (GetKeyboardLayoutName(kbdName)) {
-        logger(LOG_LEVEL_DEBUG, "%s [%u]: Found keyboard layout \"%s\".\n",
-                __FUNCTION__, __LINE__, kbdName);
+	char kbdName[KL_NAMELENGTH];
+	if (GetKeyboardLayoutName(kbdName)) {
+		logger(LOG_LEVEL_DEBUG,	"%s [%u]: Found keyboard layout \"%s\".\n",
+				__FUNCTION__, __LINE__, kbdName);
 
-        size_t keySize = strlen(REG_KEYBOARD_LAYOUTS) + KL_NAMELENGTH;
-        char *kbdKeyPath = (char *) malloc(keySize);
-        if (kbdKeyPath != NULL) {
-            snprintf(kbdKeyPath, keySize, REG_KEYBOARD_LAYOUTS, kbdName);
+		#define REG_KEYBOARD_LAYOUTS "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\%s"
+		size_t keySize = sizeof(REG_KEYBOARD_LAYOUTS) + KL_NAMELENGTH;
+		char *kbdKeyPath = (char *) malloc(keySize);
+		if (kbdKeyPath != NULL) {
+			snprintf(kbdKeyPath, keySize, REG_KEYBOARD_LAYOUTS, kbdName);
 
-            if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, (LPCTSTR) kbdKeyPath, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS) {
-                const char *kbdKey =  "Layout File";
-                if (RegQueryValueEx(hKey, kbdKey, NULL, &varType, (LPBYTE) layoutFile, &bufferSize) == ERROR_SUCCESS) {
-                    RegCloseKey(hKey);
-                    status = UIOHOOK_SUCCESS;
-                } else {
-                    logger(LOG_LEVEL_WARN, "%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
-                            __FUNCTION__, __LINE__, kbdKey);
-                }
-            } else {
-                logger(LOG_LEVEL_WARN, "%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
-                        __FUNCTION__, __LINE__, kbdKeyPath);
-            }
+			if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, (LPCTSTR) kbdKeyPath, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS) {
+				const char *kbdKey =  "Layout File";
+				if (RegQueryValueEx(hKey, kbdKey, NULL, &varType, (LPBYTE) layoutFile, &bufferSize) == ERROR_SUCCESS) {
+					RegCloseKey(hKey);
+					status = UIOHOOK_SUCCESS;
+				}
+				else {
+					logger(LOG_LEVEL_WARN,	"%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
+							__FUNCTION__, __LINE__, kbdKey);
+				}
+			}
+			else {
+				logger(LOG_LEVEL_WARN,	"%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
+						__FUNCTION__, __LINE__, kbdKeyPath);
+			}
 
-            free(kbdKeyPath);
-        } else {
-            logger(LOG_LEVEL_WARN, "%s [%u]: malloc(%u) failed!\n",
-                    __FUNCTION__, __LINE__, keySize);
-        }
-    }
+			free(kbdKeyPath);
+		}
+	}
 
-    return status;
+	return status;
 }
 
 static int refresh_locale_list() {
