@@ -50,12 +50,6 @@
 
 #define MAX_WINDOWS_COORD_VALUE (1 << 16)
 
-static inline int convert_to_relative_position(int coordinate, int screen_size) {
-    // See https://stackoverflow.com/a/4555214 and its comments
-	int offset = (coordinate > 0 ? 1 : -1); // Negative coordinates appear when using multiple monitors
-	return ((coordinate * MAX_WINDOWS_COORD_VALUE) / screen_size) + offset;
-}
-
 
 // http://letcoderock.blogspot.fr/2011/10/sendinput-with-shift-key-not-work.html
 static UINT extend_keys[10] = {
