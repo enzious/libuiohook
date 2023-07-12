@@ -1,5 +1,5 @@
 /* libUIOHook: Cross-platform keyboard and mouse hooking from userland.
- * Copyright (C) 2006-2020 Alexander Barker.  All Rights Received.
+ * Copyright (C) 2006-2023 Alexander Barker.  All Rights Reserved.
  * https://github.com/kwhat/libuiohook/
  *
  * libUIOHook is free software: you can redistribute it and/or modify
@@ -136,6 +136,9 @@ extern SIZE_T keycode_to_unicode(DWORD keycode, PWCHAR buffer, SIZE_T size);
 extern unsigned short keycode_to_scancode(DWORD vk_code, DWORD flags);
 
 extern DWORD scancode_to_keycode(unsigned short scancode);
+
+/* Help track how much rotation should be applied to a scroll wheel event. */
+extern int16_t get_scroll_wheel_rotation(DWORD data, uint8_t direction);
 
 // Initialize the locale list and wow64 pointer size.
 extern int load_input_helper();

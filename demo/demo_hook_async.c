@@ -1,5 +1,5 @@
 /* libUIOHook: Cross-platform keyboard and mouse hooking from userland.
- * Copyright (C) 2006-2020 Alexander Barker.  All Rights Received.
+ * Copyright (C) 2006-2023 Alexander Barker.  All Rights Reserved.
  * https://github.com/kwhat/libuiohook/
  *
  * libUIOHook is free software: you can redistribute it and/or modify
@@ -267,7 +267,7 @@ int hook_enable() {
                     __FUNCTION__, __LINE__, (long) THREAD_PRIORITY_TIME_CRITICAL,
                     hook_thread    , (unsigned long) GetLastError());
         }
-        #elif (defined(__APPLE__) && defined(__MACH__)) || _POSIX_C_SOURCE >= 200112L
+        #elif (defined(__APPLE__) && defined(__MACH__)) || _POSIX_C_SOURCE >= 200112L || defined(__FreeBSD__)
         // Some POSIX revisions do not support pthread_setschedprio so we will 
         // use pthread_setschedparam instead.
         struct sched_param param = { .sched_priority = priority };

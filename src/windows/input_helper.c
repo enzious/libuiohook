@@ -1,5 +1,5 @@
 /* libUIOHook: Cross-platform keyboard and mouse hooking from userland.
- * Copyright (C) 2006-2020 Alexander Barker.  All Rights Received.
+ * Copyright (C) 2006-2023 Alexander Barker.  All Rights Reserved.
  * https://github.com/kwhat/libuiohook/
  *
  * libUIOHook is free software: you can redistribute it and/or modify
@@ -26,8 +26,6 @@
 
 #include "logger.h"
 #include "input_helper.h"
-
-#define REG_KEYBOARD_LAYOUTS "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\%s"
 
 static const uint16_t keycode_scancode_table[][2] = {
     /* idx    { vk_code,                scancode             }, */
@@ -351,6 +349,31 @@ DWORD scancode_to_keycode(unsigned short scancode) {
     return keycode;
 }
 
+/* Track the amount of vertical and horizontal rotation between "clicks."
+ * This is between mouse wheel delta.  */
+static int16_t v_rotation, h_rotation;
+
+int16_t get_scroll_wheel_rotation(DWORD data, uint8_t direction) {
+    int16_t value;
+
+    /* Delta GET_WHEEL_DELTA_WPARAM(mshook->mouseData)
+     * A positive value indicates that the wheel was rotated
+     * forward, away from the user; a negative value indicates that
+     * the wheel was rotated backward, toward the user. One wheel
+     * click is defined as WHEEL_DELTA, which is 120. */
+    if (direction == WHEEL_VERTICAL_DIRECTION) {
+        v_rotation += (int16_t) GET_WHEEL_DELTA_WPARAM(data);
+        // Vertical direction needs to be inverted on Windows to conform with other platforms.
+        value = (int16_t) v_rotation / (-1 * WHEEL_DELTA);
+        v_rotation %= WHEEL_DELTA;
+    } else {
+        h_rotation += (int16_t) GET_WHEEL_DELTA_WPARAM(data);
+        value = (int16_t) h_rotation / WHEEL_DELTA;
+        h_rotation %= WHEEL_DELTA;
+    }
+
+    return value;
+}
 
 /***********************************************************************
  * The following code is based on code provided by Marc-André Moreau
@@ -423,40 +446,46 @@ static int get_keyboard_layout_file(char *layoutFile, DWORD bufferSize) {
 	HKEY hKey;
 	DWORD varType = REG_SZ;
 
-	char kbdName[KL_NAMELENGTH];
-	if (GetKeyboardLayoutName(kbdName)) {
-		logger(LOG_LEVEL_DEBUG,	"%s [%u]: Found keyboard layout \"%s\".\n",
-				__FUNCTION__, __LINE__, kbdName);
+    char kbdName[KL_NAMELENGTH * 4];
+    if (GetKeyboardLayoutName(kbdName)) {
+        logger(LOG_LEVEL_DEBUG, "%s [%u]: Found keyboard layout \"%s\".\n",
+                __FUNCTION__, __LINE__, kbdName);
 
-		#define REG_KEYBOARD_LAYOUTS "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\%s"
-		size_t keySize = sizeof(REG_KEYBOARD_LAYOUTS) + KL_NAMELENGTH;
-		char *kbdKeyPath = (char *) malloc(keySize);
-		if (kbdKeyPath != NULL) {
-			snprintf(kbdKeyPath, keySize, REG_KEYBOARD_LAYOUTS, kbdName);
+        const char *regPrefix = "SYSTEM\\CurrentControlSet\\Control\\Keyboard Layouts\\";
+        size_t regPathSize = strlen(regPrefix) + strlen(kbdName) + 1;
+        char *regPath = malloc(regPathSize);
+        if (regPath != NULL) {
+            strcpy_s(regPath, regPathSize, regPrefix);
+            strcat_s(regPath, regPathSize, kbdName);
 
-			if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, (LPCTSTR) kbdKeyPath, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS) {
-				const char *kbdKey =  "Layout File";
-				if (RegQueryValueEx(hKey, kbdKey, NULL, &varType, (LPBYTE) layoutFile, &bufferSize) == ERROR_SUCCESS) {
-					RegCloseKey(hKey);
-					status = UIOHOOK_SUCCESS;
-				}
-				else {
-					logger(LOG_LEVEL_WARN,	"%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
-							__FUNCTION__, __LINE__, kbdKey);
-				}
-			}
-			else {
-				logger(LOG_LEVEL_WARN,	"%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
-						__FUNCTION__, __LINE__, kbdKeyPath);
-			}
+            if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, (LPCTSTR) regPath, 0, KEY_QUERY_VALUE, &hKey) == ERROR_SUCCESS) {
+                const char *regKey =  "Layout File";
+                if (RegQueryValueEx(hKey, regKey, NULL, &varType, (LPBYTE) layoutFile, &bufferSize) == ERROR_SUCCESS) {
+                    RegCloseKey(hKey);
+                    status = UIOHOOK_SUCCESS;
+                } else {
+                    logger(LOG_LEVEL_WARN, "%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
+                            __FUNCTION__, __LINE__, regKey);
+                }
+            } else {
+                logger(LOG_LEVEL_WARN, "%s [%u]: RegOpenKeyEx failed to open key: \"%s\"!\n",
+                        __FUNCTION__, __LINE__, regPath);
+            }
 
-			free(kbdKeyPath);
-		}
-	}
+            free(regPath);
+        } else {
+            logger(LOG_LEVEL_WARN, "%s [%u]: malloc(%u) failed!\n",
+                    __FUNCTION__, __LINE__, regPathSize);
+        }
+    } else {
+        logger(LOG_LEVEL_WARN, "%s [%u]: GetKeyboardLayoutName() failed!\n",
+                __FUNCTION__, __LINE__);
+    }
 
 	return status;
 }
 
+// Returns the number of locales that were loaded.
 static int refresh_locale_list() {
     int count = 0;
 
@@ -644,11 +673,15 @@ static int refresh_locale_list() {
     return count;
 }
 
+// Returns the number of chars written to the buffer.
 SIZE_T keycode_to_unicode(DWORD keycode, PWCHAR buffer, SIZE_T size) {
-    // Get the thread id that currently has focus and ask for its current
-    // locale..
+    // Get the thread id that currently has focus and ask for its current locale.
     DWORD focus_pid = GetWindowThreadProcessId(GetForegroundWindow(), NULL);
     HKL locale_id = GetKeyboardLayout(focus_pid);
+    if (locale_id == NULL) {
+        // Default to the current thread's layout if the focused window fails.
+        locale_id = GetKeyboardLayout(0);
+    }
 
     // If the current Locale is not the new locale, search the linked list.
     if (locale_current == NULL || locale_current->id != locale_id) {
@@ -661,8 +694,8 @@ SIZE_T keycode_to_unicode(DWORD keycode, PWCHAR buffer, SIZE_T size) {
         }
 
         // You may already be a winner!
-        if (locale_item != NULL && locale_item->id != locale_id) {
-            logger(LOG_LEVEL_INFO,
+        if (locale_item != NULL && locale_item->id == locale_id) {
+            logger(LOG_LEVEL_DEBUG,
                     "%s [%u]: Activating keyboard layout %#p.\n",
                     __FUNCTION__, __LINE__, locale_item->id);
 
@@ -688,7 +721,7 @@ SIZE_T keycode_to_unicode(DWORD keycode, PWCHAR buffer, SIZE_T size) {
 
     // Check and make sure the Unicode helper was loaded.
     if (locale_current != NULL) {
-        logger(LOG_LEVEL_INFO,
+        logger(LOG_LEVEL_DEBUG,
                 "%s [%u]: Using keyboard layout %#p.\n",
                 __FUNCTION__, __LINE__, locale_current->id);
 
@@ -835,16 +868,18 @@ SIZE_T keycode_to_unicode(DWORD keycode, PWCHAR buffer, SIZE_T size) {
     return charCount;
 }
 
+// Returns the number of locales that were loaded.
 int load_input_helper() {
-    int count = 0;
-
     #if defined(_WIN32) && !defined(_WIN64)
     if (is_wow64()) {
         ptr_padding = sizeof(void *);
     }
     #endif
 
-    count = refresh_locale_list();
+    v_rotation = 0;
+    h_rotation = 0;
+
+    int count = refresh_locale_list();
 
     logger(LOG_LEVEL_DEBUG,
             "%s [%u]: refresh_locale_list() found %i locale(s).\n",
@@ -853,7 +888,7 @@ int load_input_helper() {
     return count;
 }
 
-// This returns the number of locales that were removed.
+// Returns the number of locales that were removed.
 int unload_input_helper() {
     int count = 0;
 
