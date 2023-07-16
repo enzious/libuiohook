@@ -37,6 +37,13 @@ HWND dllwindow = NULL;
 WNDCLASSEX dllwindow_class;
 ATOM class_atom;
 
+LRESULT CALLBACK handle_window_proc(
+  _In_ HWND   hWnd,
+  _In_ UINT   uMsg,
+  _In_ WPARAM wParam,
+  _In_ LPARAM lParam
+);
+
 // This GUID is for all USB serial host PnP drivers, but you can replace it
 // with any valid device class guid.
 GUID wceusbsh_guid = { 0x25dbce51, 0x6c8f, 0x4a72, 0x8a,0x6d,0xb5,0x4c,0x2b,0x4f,0xc8,0x35 };
@@ -719,30 +726,30 @@ void CALLBACK win_hook_event_proc(HWINEVENTHOOK hook, DWORD event, HWND hWnd, LO
             logger(LOG_LEVEL_DEBUG, "%s [%u]: Restarting Windows input hook on window event: %#X.\n",
                     __FUNCTION__, __LINE__, event);
 
-            // // Remove any keyboard or mouse hooks that are still running.
-            // if (keyboard_event_hhook != NULL) {
-            //     UnhookWindowsHookEx(keyboard_event_hhook);
-            // }
+            // Remove any keyboard or mouse hooks that are still running.
+            if (keyboard_event_hhook != NULL) {
+                UnhookWindowsHookEx(keyboard_event_hhook);
+            }
 
-            // if (mouse_event_hhook != NULL) {
-            //     UnhookWindowsHookEx(mouse_event_hhook);
-            // }
+            if (mouse_event_hhook != NULL) {
+                UnhookWindowsHookEx(mouse_event_hhook);
+            }
 
-            // // Restart the event hooks.
-            // keyboard_event_hhook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboard_hook_event_proc, hInst, 0);
-            // mouse_event_hhook = SetWindowsHookEx(WH_MOUSE_LL, mouse_hook_event_proc, hInst, 0);
+            // Restart the event hooks.
+            keyboard_event_hhook = SetWindowsHookEx(WH_KEYBOARD_LL, keyboard_hook_event_proc, hInst, 0);
+            mouse_event_hhook = SetWindowsHookEx(WH_MOUSE_LL, mouse_hook_event_proc, hInst, 0);
 
-            // // Re-initialize modifier masks.
-            // initialize_modifiers();
+            // Re-initialize modifier masks.
+            initialize_modifiers();
 
-            // // FIXME We should compare the modifier mask before and after the restart
-            // // to determine if we should synthesize missing events.
+            // FIXME We should compare the modifier mask before and after the restart
+            // to determine if we should synthesize missing events.
 
-            // // Check for event hook error.
-            // if (keyboard_event_hhook == NULL || mouse_event_hhook == NULL) {
-            //     logger(LOG_LEVEL_ERROR, "%s [%u]: SetWindowsHookEx() failed! (%#lX)\n",
-            //             __FUNCTION__, __LINE__, (unsigned long) GetLastError());
-            // }
+            // Check for event hook error.
+            if (keyboard_event_hhook == NULL || mouse_event_hhook == NULL) {
+                logger(LOG_LEVEL_ERROR, "%s [%u]: SetWindowsHookEx() failed! (%#lX)\n",
+                        __FUNCTION__, __LINE__, (unsigned long) GetLastError());
+            }
             break;
 
         default:
@@ -820,13 +827,28 @@ UIOHOOK_API int hook_run() {
         // manually fake it.
         hook_start_proc();
 
+        static const char* class_name = "DUMMY_CLASS";
+        WNDCLASSEX wx;
+        wx.cbSize = sizeof(WNDCLASSEX);
+        wx.lpfnWndProc = handle_window_proc;        // function which will handle messages
+        wx.hInstance = hInst;
+        wx.lpszClassName = class_name;
+
+        if (RegisterClassEx(&wx)) {
+            dllwindow = CreateWindowEx(
+                0, class_name, "dummy_name", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL
+            );
+        }
+
         tick_run();
 
-        // Block until the thread receives an WM_QUIT request.
-        MSG message;
-        while (GetMessage(&message, (HWND)NULL, 0, 0) > 0) {
-            TranslateMessage(&message);
-            DispatchMessage(&message);
+        if (dllwindow) {
+            // Block until the thread receives an WM_QUIT request.
+            MSG message;
+            while (GetMessage(&message, (HWND)dllwindow, 0, 0) > 0) {
+                TranslateMessage(&message);
+                DispatchMessage(&message);
+            }
         }
     } else {
         logger(LOG_LEVEL_ERROR, "%s [%u]: SetWindowsHookEx() failed! (%#lX)\n",
@@ -908,7 +930,8 @@ LRESULT CALLBACK handle_window_proc(
                     __FUNCTION__, __LINE__);
             switch (wParam)
             {
-                case DBT_DEVNODES_CHANGED:
+                case DBT_DEVICEARRIVAL:
+                case DBT_DEVICEREMOVECOMPLETE:
                     dinput_new_devices = TRUE;
                     break;
                 default:
@@ -986,12 +1009,13 @@ BOOL enum_devices_cb(LPCDIDEVICEINSTANCE pdidi, LPVOID pContext) {
     InputDevice *input_device = input_device_create();
     input_device->did = NULL;
 
-    input_device->guid_instance = pdidi->guidInstance;
-    input_device->guid_product = pdidi->guidProduct;
+    memcpy(&input_device->guid_instance, &pdidi->guidInstance, sizeof(GUID));
+    memcpy(&input_device->guid_product, &pdidi->guidProduct, sizeof(GUID));
 
     // tszProductName
     input_device->tsz_product_name = (WCHAR *)calloc(wcslen((WCHAR *)pdidi->tszProductName)+1, sizeof(WCHAR));
     wcscpy(input_device->tsz_product_name, (WCHAR *)pdidi->tszProductName);
+
     // // tszInstanceName
     // input_device->tsz_instance_name = (WCHAR *)calloc(wcslen((WCHAR *)pdidi->tszIntanceName)+1, sizeof(WCHAR));
     // wcscpy(input_device->tsz_instance_name, (WCHAR *)pdidi->tszIntanceName);
@@ -1085,9 +1109,9 @@ BOOL enum_devices_cb(LPCDIDEVICEINSTANCE pdidi, LPVOID pContext) {
         g_hash_table_insert(dinput_devices, (gpointer)&input_device->guid_instance, input_device);
     } else {
         input_device_destroy(input_device);
+
         return DIENUM_CONTINUE;
     }
-
 
     // logger(LOG_LEVEL_DEBUG, "%s [%u]: Enum device #%u: %s.\n",
     //         __FUNCTION__, __LINE__,
@@ -1166,7 +1190,6 @@ gboolean dinput_devices_iter(
         case DIERR_UNPLUGGED:
         case DIERR_GENERIC:
             IDirectInputDevice8_Release(input_device->did);
-            free(key);
             input_device_destroy(input_device);
             return true;
         case DIERR_OTHERAPPHASPRIO:
@@ -1213,38 +1236,16 @@ void tick_run() {
     //         __FUNCTION__, __LINE__);
 
     if (!tick_timer) {
-        tick_timer = SetTimer((HWND) NULL, 0, 20, handle_tick);
+        tick_timer = SetTimer((HWND)dllwindow, 0, 20, handle_tick);
         dinput_devices = g_hash_table_new(dinput_device_hash, dinput_device_equal);
-
-        dllwindow_class.cbSize = sizeof(dllwindow_class);
-        dllwindow_class.style = 0;
-        dllwindow_class.lpfnWndProc = handle_window_proc;
-        dllwindow_class.cbClsExtra = 0;
-        dllwindow_class.cbWndExtra = DLGWINDOWEXTRA;
-        dllwindow_class.hInstance = hInst;
-        dllwindow_class.hIcon = NULL;
-        dllwindow_class.hCursor = NULL;
-        dllwindow_class.hbrBackground = NULL;
-        dllwindow_class.lpszMenuName = NULL;
-        dllwindow_class.lpszClassName = (LPCSTR)L"dllwindow";
-        dllwindow_class.hIconSm = NULL;
-        class_atom = RegisterClassEx(&dllwindow_class);
-
-        if (!class_atom) {
-            logger(LOG_LEVEL_DEBUG, "%s [%u]: Failed to RegisterClassEx\n",
-                __FUNCTION__, __LINE__);
-        } else {
-            dllwindow = CreateWindowEx(0,
-                    (LPCSTR)L"mydllwindow",
-                    (LPCSTR)L"mydllwindow",
-                    WS_OVERLAPPED, 0, 0, 0, 0,
-                    HWND_MESSAGE, NULL,
-                    hInst, NULL);
-        }
     }
 
     if (dinput_new_devices) {
+        // logger(LOG_LEVEL_DEBUG, "%s [%u]: New devices!\n",
+        //         __FUNCTION__, __LINE__);
+
         IDirectInput_EnumDevices(direct_input, DI8DEVCLASS_ALL, enum_devices_cb, 0, DIEDFL_ATTACHEDONLY);
+
         dinput_new_devices = FALSE;
     }
 
